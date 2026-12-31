@@ -74,7 +74,6 @@ st.markdown(
     }
 
     /* ---- stat blocks (editorial, not cards) ---- */
-    .stat { border-left: 2px solid rgba(200,161,90,0.55); padding-left: 0.9rem; }
     .stat-value {
         font-family: 'Fraunces', serif; font-weight: 600; font-size: 1.5rem;
         color: #c8a15a; line-height: 1.15;
