@@ -55,7 +55,14 @@ Start the web app:
 streamlit run app.py
 ```
 
-Run the tests:
+Inspect the data before building the model. This prints coverage counts and the
+tags for the first movie.
+
+```bash
+python data.py
+```
+
+Run the pipeline and recommendation tests with the bundled CSV files.
 
 ```bash
 python test_project.py
@@ -67,10 +74,10 @@ python test_project.py
 | --- | --- |
 | `data/tmdb_5000_movies.csv` | Movie metadata (genres, keywords, overview, ...) |
 | `data/tmdb_5000_credits.csv` | Cast and crew for each movie |
-| `data.py` | `MovieData` class: loads, cleans, and merges the data |
+| `data.py` | Loads, validates and joins the data, builds tags and prints a quality report |
 | `recommender.py` | `Recommender` class: TF-IDF + cosine similarity |
 | `app.py` | Streamlit interface (one page) |
-| `test_project.py` | Simple tests (`python test_project.py`) |
+| `test_project.py` | Small CSV examples and full-dataset checks using Python's unittest |
 | `requirements.txt` | The five libraries this project uses |
 | `README.md` | This file |
 | `VIVA_NOTES.md` | Plain explanations and likely viva questions |
@@ -78,14 +85,15 @@ python test_project.py
 
 ## How it works
 
-- **Data (`data.py`).** The two CSV files are loaded with pandas and merged on the
-  movie id. The `genres`, `keywords`, and `cast` columns are JSON text, so they are
-  parsed with `json.loads`. All genres, all keywords, and the first 3 cast members
-  are taken, lowercased, and stripped down to letters and numbers (so "Tom Hanks"
-  becomes "tomhanks" and stays one token). These, plus the words from the overview,
-  are joined into one lowercase **tags** string per movie. A readable genre column
-  (e.g. "Action, Adventure") and a display **label** ("Title (Year)") are also built.
-  Missing or malformed values are treated as empty, and rows with empty tags are dropped.
+- **Data (`data.py`).** pandas reads only the required columns and checks that each
+  file has unique integer IDs. A left join matches `movies.id` to `credits.movie_id`,
+  preserving films that lack credits. The pipeline parses JSON with `json.loads`,
+  skips invalid names, and combines the overview, genres, keywords and first three
+  valid cast names into lowercase **tags**. Names retain Unicode letters and digits,
+  so "Tom Hanks" becomes "tomhanks" and "Hernández" becomes "hernández". Rows without
+  a title or any letters or digits in the tags are dropped. A readable genre string
+  and a **label** such as "Avatar (2009)" are also built. Missing or invalid dates
+  show "Unknown year". Identical labels get a movie ID suffix.
 
 - **Algorithm (`recommender.py`).** `TfidfVectorizer(max_features=5000, stop_words="english")`
   turns the tags into vectors, giving more weight to words that are rare across the
@@ -98,6 +106,22 @@ python test_project.py
   number of recommendations, and a **Recommend** button. The results appear as a
   ranked table (with similarity to 3 decimals) and a horizontal bar chart. The data
   and model are built once and cached with `st.cache_resource`.
+
+## Bundled data check
+
+Both CSVs contain 4,803 rows. Every movie has a matching credits row, and all
+4,803 films have unique labels and usable tags. Some fields are still empty.
+
+| Missing or empty after cleaning | Movies |
+| --- | ---: |
+| Overview | 4 |
+| Release year | 1 |
+| Genres | 28 |
+| Keywords | 412 |
+| Cast | 43 |
+
+These counts overlap. For example, *Food Chains (2014)* has no overview, but
+its genre supplies the tag `documentary`. Run `python data.py` to recompute the counts.
 
 ## Limitations
 

@@ -44,16 +44,34 @@ File: `data.py`
 Loads the two CSV files, cleans the messy columns, and produces one tidy table where
 every movie has a `tags` string, a readable genre string, and a display `label`.
 
+### A short demo
+
+Run `python data.py`. Both files contain 4,803 rows. All movies match a credits
+row by ID, but 43 of those rows have no usable cast. The pipeline keeps all
+4,803 films. All four movies with blank overviews still have other tags.
+
+Use the printed example to explain how one row becomes input for Ali's model.
+
+1. Match *Avatar* to its credits using ID `19995`. The dropdown label is `Avatar (2009)`.
+2. Keep `Science Fiction` readable for the table. In the tags it becomes `sciencefiction`.
+3. The first three cast tokens are `samworthington`, `zoesaldana` and `sigourneyweaver`.
+4. Join the overview words, genres, keywords and cast in that order. The model
+   takes this text from `df["tags"]` and turns it into numbers.
+
 ### Functions, explained
 
+- **`_read_table(path, key, columns)`** — Reads only the columns we need. It checks
+  for missing, non-numeric or duplicate IDs before joining the tables. Duplicate IDs
+  could create multiple rows for a single film.
+
 - **`clean_name(text)`** — Lowercases a name and removes every character that is not a
-  letter or a number. "Tom Hanks" becomes "tomhanks". This keeps a name as **one token**
-  so TF-IDF does not split it into the common words "tom" and "hanks".
+  letter or a number. "Tom Hanks" becomes "tomhanks". Unicode support keeps names
+  like "Юлия Снигирь" as a token (`юлияснигирь`).
 
 - **`parse_names(json_text, limit=None)`** — The genres, keywords, and cast columns are
-  stored as JSON text. This reads them with `json.loads` and pulls out each `"name"`.
-  `limit` lets us keep only the first few (we use `limit=3` for cast). If the value is
-  missing or malformed, it returns an empty list, so the program never crashes.
+  stored as JSON text. The helper `_names` reads the JSON with `json.loads` and
+  skips invalid entries. We use `limit=3` to keep the first three valid cast names
+  in the file's order. Missing or malformed JSON produces an empty list.
 
 - **`readable_genres(json_text)`** — Like `parse_names`, but it keeps the original,
   nicely spelled names and joins them with commas ("Action, Adventure") for display.
@@ -61,19 +79,20 @@ every movie has a `tags` string, a readable genre string, and a display `label`.
 - **`MovieData.__init__`** — Stores the two file paths and calls `_build()`, saving the
   final clean table as `self.df`.
 
-- **`MovieData._get_year(release_date)`** — Takes the first 4 characters of the date and
-  returns them if they are digits; otherwise returns "Unknown year".
+- **`MovieData._get_year(release_date)`** — Reads the year from a valid ISO date.
+  Missing or impossible dates, such as `2001-02-30`, give "Unknown year".
 
 - **`MovieData._build()`** — The main pipeline: load both CSVs, merge on the movie id,
-  keep the needed columns, parse the JSON columns, fill missing overviews with an empty
-  string, join everything into `tags`, build `year` and `label`, drop rows with empty
-  tags, reset the index, and add the id to any labels that are not unique.
+  skip blank titles, parse the JSON columns, combine the fields into `tags`,
+  build `year` and `label`, drop unusable tags, reset the index, and add the ID to
+  repeated labels. A fresh index keeps row numbers aligned with the model.
 
 ### Likely viva questions (Part 1)
 
 1. **Why do you merge the two CSV files?**
-   One file has genres/keywords/overview, the other has the cast. We merge them on the
-   movie id so every movie has all of its attributes in one row.
+   One file has genres, keywords and overviews. The other has cast. We join by ID
+   because titles can repeat, as with *Batman* (1966 and 1989). A left join keeps a
+   movie even if its credits row is missing.
 
 2. **Why do you use `json.loads` on the genres column?**
    Those columns are stored as JSON text, not plain words. `json.loads` turns the text
@@ -84,8 +103,9 @@ every movie has a `tags` string, a readable genre string, and a display `label`.
    as two ordinary words and the link to that actor would be lost.
 
 4. **How do you stop the program from crashing on bad data?**
-   Every parse is wrapped in a `try/except` that returns an empty list, and missing
-   overviews are filled with an empty string. Rows that end up with empty tags are dropped.
+   Missing descriptions become empty strings and bad JSON contributes no names.
+   If the ID is invalid or repeated we stop with an error because we cannot
+   reliably match the movie to its cast.
 
 5. **What is a `label` and why make it unique?**
    The label is "Title (Year)" shown in the dropdown. If two movies share the same title

@@ -9,18 +9,12 @@ Course:  COMP-212L (Programming for AI Lab)
 Member:  Ali Sufian  -  Backend / Interface
 """
 
-import os
-
 import numpy as np
 import matplotlib.pyplot as plt
 import streamlit as st
 
-from data import MovieData
+from data import CREDITS_CSV, MOVIES_CSV, MovieData
 from recommender import Recommender
-
-# Where the two CSV files live.
-MOVIES_CSV = os.path.join("data", "tmdb_5000_movies.csv")
-CREDITS_CSV = os.path.join("data", "tmdb_5000_credits.csv")
 
 # Page setup (title shown on the browser tab + centered content).
 st.set_page_config(page_title="Movie Recommender", page_icon="🎬", layout="centered")
@@ -86,15 +80,17 @@ def load_model():
     st.cache_resource makes Streamlit keep this heavy object in memory,
     so the model is not rebuilt every time the page updates.
     """
-    data = MovieData(MOVIES_CSV, CREDITS_CSV)
+    data = MovieData()
+    if len(data.df) < 2:
+        raise ValueError("At least two usable movies are needed for recommendations.")
     return Recommender(data.df)
 
 
 # Stop early with a clear message if a data file is missing.
 for path in (MOVIES_CSV, CREDITS_CSV):
-    if not os.path.exists(path):
+    if not path.is_file():
         st.error(
-            "Missing data file: " + path + "\n\n"
+            f"Missing data file: {path}\n\n"
             "Please put the TMDB CSV files inside the 'data' folder next to "
             "app.py:\n\n"
             "- data/tmdb_5000_movies.csv\n"
@@ -102,7 +98,11 @@ for path in (MOVIES_CSV, CREDITS_CSV):
         )
         st.stop()
 
-recommender = load_model()
+try:
+    recommender = load_model()
+except ValueError as error:
+    st.error(f"Could not prepare the movie data. {error}")
+    st.stop()
 labels = sorted(recommender.df["label"])  # all movie labels, A to Z
 
 # 1 + 2. Title and one-line description (inside a clean header panel).
@@ -155,7 +155,7 @@ if st.button("Recommend"):
         st.dataframe(
             table,
             hide_index=True,
-            use_container_width=True,
+            width="stretch",
             column_config={
                 "Rank": st.column_config.NumberColumn("Rank", width="small"),
                 "Similarity": st.column_config.ProgressColumn(

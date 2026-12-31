@@ -1,113 +1,126 @@
-"""
-test_project.py
-Simple tests that check the project works. They use plain asserts so a
-second-year student can read them easily.
-
-Run with:  python test_project.py
-
-Course:  COMP-212L (Programming for AI Lab)
-"""
+"""Run with python test_project.py, python -m unittest or pytest."""
 
 import csv
-import os
-import tempfile
+import unittest
+from io import StringIO
 
-from data import MovieData
+from data import MovieData, parse_names, readable_genres
 from recommender import Recommender
 
-MOVIES_CSV = os.path.join("data", "tmdb_5000_movies.csv")
-CREDITS_CSV = os.path.join("data", "tmdb_5000_credits.csv")
+
+def csv_file(header, rows):
+    """Build a small CSV in memory, including quoted JSON fields."""
+    stream = StringIO()
+    writer = csv.writer(stream)
+    writer.writerow(header)
+    writer.writerows(rows)
+    stream.seek(0)
+    return stream
 
 
-def test_data_loads_and_tags_not_empty(df):
-    assert len(df) > 0, "No movies were loaded."
-    assert (df["tags"].str.strip() != "").all(), "Some tags are empty."
-    print("PASS: data loads and tags are not empty")
+def load_sample(movies, credits=()):
+    return MovieData(
+        csv_file(["id", "title", "release_date", "genres", "keywords", "overview"], movies),
+        csv_file(["movie_id", "cast"], credits),
+    )
 
 
-def test_selected_movie_not_in_results(recommender, df, label):
-    results = recommender.recommend(label, n=10)
-    selected = df[df["label"] == label].iloc[0]
-    pairs = set(zip(results["title"], results["year"]))
-    assert (selected["title"], selected["year"]) not in pairs, \
-        "The selected movie appeared in its own results."
-    print("PASS: the selected movie is not in its own results")
+class PipelineTests(unittest.TestCase):
+    def test_malformed_fields(self):
+        for field in (None, "", "bad JSON", "null", "{}", "[null, 4, {}, false]"):
+            with self.subTest(field=field):
+                self.assertEqual(parse_names(field), [])
+                self.assertEqual(readable_genres(field), "")
+
+    def test_first_three_valid_names(self):
+        cast = ('[{"name": 3}, {"name": "..."}, {"name": "Tom Hanks"},'
+                ' {"name": null}, {"name": "Hernández"}, {"name": "Юлия Снигирь"},'
+                ' {"name": "Fourth Actor"}]')
+        self.assertEqual(parse_names(cast, limit=3), ["tomhanks", "hernández", "юлияснигирь"])
+        self.assertEqual(parse_names('[{"name": "Γη"}, {"name": "超级妈妈"}]'), ["γη", "超级妈妈"])
+
+    def test_merge_and_missing_overview(self):
+        movies = [
+            [1, "One", "2001-01-01", "[]", "[]", " A   BRAVE hero "],
+            [2, "Two", "2002-01-01", '[{"name":"Science Fiction"},{"name":"Drama"}]',
+             '[{"name":"Time Travel"}]', ""],
+        ]
+        # Reverse the order so a join by row position would fail.
+        credits = [[2, '[{"name":"Tom Hanks"}]'], [1, '[{"name":"Alice"}]']]
+        df = load_sample(movies, credits).df
+        self.assertEqual(list(df["label"]), ["One (2001)", "Two (2002)"])
+        self.assertEqual(df.at[0, "tags"], "a brave hero alice")
+        self.assertEqual(df.at[1, "tags"], "sciencefiction drama timetravel tomhanks")
+        self.assertEqual(df.at[1, "genres_readable"], "Science Fiction, Drama")
+
+    def test_missing_credits_and_invalid_dates(self):
+        data = load_sample([[7, " NA ", "2001-02-30", "", "invalid", "Flying"]],
+                           [[8, '[{"name":"Wrong Actor"}]']])
+        self.assertEqual(data.missing_credits, 1)
+        self.assertEqual(data.df.at[0, "label"], "NA (Unknown year)")
+        self.assertEqual(data.df.at[0, "tags"], "flying")
+
+    def test_filter_and_disambiguate_labels(self):
+        df = load_sample([
+            [1, "Same", "", "", "", "First story"],
+            [2, "Empty", "", "bad", "[]", " ... "],
+            [3, "Same", "", "", "", "Another story"],
+            [4, "  ", "", "", "", "No title"],
+        ]).df
+        self.assertEqual(list(df.index), [0, 1])
+        self.assertEqual(list(df["label"]), ["Same (Unknown year) [1]", "Same (Unknown year) [3]"])
+
+    def test_invalid_and_duplicate_ids(self):
+        movie = [1, "One", "", "", "", "Hero"]
+        with self.assertRaisesRegex(ValueError, "Duplicate id"):
+            load_sample([movie, movie])
+        with self.assertRaisesRegex(ValueError, "Duplicate movie_id"):
+            load_sample([movie], [[1, "[]"], [1, "[]"]])
+        for key in ("", "bad", "1.5"):
+            with self.assertRaisesRegex(ValueError, "invalid id"):
+                load_sample([[key, *movie[1:]]])
+
+    def test_no_usable_movies(self):
+        for rows in ([], [[1, "Empty", "", "[]", "[]", ""]]):
+            with self.assertRaisesRegex(ValueError, "No movies"):
+                load_sample(rows)
 
 
-def test_result_count_equals_n(recommender, label):
-    for n in (5, 10, 20):
-        results = recommender.recommend(label, n=n)
-        assert len(results) == n, f"Expected {n} results, got {len(results)}."
-    print("PASS: the result count equals n")
+class ProjectTests(unittest.TestCase):
+    """Run the entire pipeline and model once for the bundled dataset."""
 
+    @classmethod
+    def setUpClass(cls):
+        cls.data = MovieData()
+        cls.model = Recommender(cls.data.df)
+        cls.label = "Avatar (2009)"
 
-def test_scores_descending(recommender, label):
-    results = recommender.recommend(label, n=10)
-    scores = list(results["score"])
-    assert scores == sorted(scores, reverse=True), \
-        "Scores are not in descending order."
-    print("PASS: scores are in descending order")
+    def test_bundled_data(self):
+        df = self.data.df
+        self.assertEqual(len(df), 4803)
+        self.assertEqual(self.data.missing_credits, 0)
+        self.assertTrue(df["id"].is_unique and df["label"].is_unique)
+        self.assertTrue(df["tags"].str.strip().ne("").all())
+        self.assertTrue(df["cast_list"].str.len().le(3).all())
+        self.assertIn(self.label, set(df["label"]))
+        self.assertTrue((self.model.similarity.diagonal() > 0).all())
 
+    def test_selected_movie_not_in_results(self):
+        results = self.model.recommend(self.label)
+        self.assertNotIn(("Avatar", "2009"), zip(results["title"], results["year"]))
 
-def test_missing_overview_does_not_crash():
-    # Build two tiny CSV files, where the second movie has no overview.
-    tmpdir = tempfile.mkdtemp()
-    movies_path = os.path.join(tmpdir, "movies.csv")
-    credits_path = os.path.join(tmpdir, "credits.csv")
+    def test_result_count_equals_n(self):
+        for n in (5, 10, 20):
+            self.assertEqual(len(self.model.recommend(self.label, n=n)), n)
 
-    with open(movies_path, "w", encoding="utf-8", newline="") as fh:
-        w = csv.writer(fh)
-        w.writerow(["id", "title", "release_date",
-                    "genres", "keywords", "overview"])
-        w.writerow([1, "Movie One", "2001-01-01",
-                    '[{"id": 1, "name": "Action"}]',
-                    '[{"id": 10, "name": "hero"}]',
-                    "a brave hero saves the day"])
-        w.writerow([2, "Movie Two", "2002-01-01",
-                    '[{"id": 2, "name": "Drama"}]',
-                    '[{"id": 20, "name": "love"}]',
-                    ""])  # missing / empty overview
+    def test_scores_descending(self):
+        results = self.model.recommend(self.label)
+        self.assertTrue(results["score"].is_monotonic_decreasing)
 
-    with open(credits_path, "w", encoding="utf-8", newline="") as fh:
-        w = csv.writer(fh)
-        w.writerow(["movie_id", "title", "cast", "crew"])
-        w.writerow([1, "Movie One", '[{"name": "Alice"}]', "[]"])
-        w.writerow([2, "Movie Two", '[{"name": "Bob"}]', "[]"])
-
-    small = MovieData(movies_path, credits_path)  # must not crash
-    assert len(small.df) >= 1, "Cleaning a missing overview removed everything."
-    print("PASS: a missing overview does not crash the cleaning step")
-
-
-def test_unknown_label_raises(recommender):
-    raised = False
-    try:
-        recommender.recommend("This Movie Does Not Exist (1800)")
-    except ValueError:
-        raised = True
-    assert raised, "Expected a ValueError for an unknown label."
-    print("PASS: an unknown label raises ValueError")
-
-
-def main():
-    print("Loading data (this can take a few seconds)...")
-    data = MovieData(MOVIES_CSV, CREDITS_CSV)
-    df = data.df
-    recommender = Recommender(df)
-
-    # Use a well-known movie that is in the dataset.
-    label = "Avatar (2009)"
-    assert label in set(df["label"]), "Expected 'Avatar (2009)' in the data."
-
-    test_data_loads_and_tags_not_empty(df)
-    test_selected_movie_not_in_results(recommender, df, label)
-    test_result_count_equals_n(recommender, label)
-    test_scores_descending(recommender, label)
-    test_missing_overview_does_not_crash()
-    test_unknown_label_raises(recommender)
-
-    print("\nAll tests passed.")
+    def test_unknown_label_raises(self):
+        with self.assertRaises(ValueError):
+            self.model.recommend("This Movie Does Not Exist (1800)")
 
 
 if __name__ == "__main__":
-    main()
+    unittest.main(verbosity=2)
