@@ -25,53 +25,69 @@ CREDITS_CSV = os.path.join("data", "tmdb_5000_credits.csv")
 # Page setup (title shown on the browser tab + centered content).
 st.set_page_config(page_title="Movie Recommender", page_icon="🎬", layout="centered")
 
-# A little styling so the page looks clean. A dim slate background with a
-# single warm accent colour. (The core project runs fine without this; it
-# is purely for presentation.)
-ACCENT = "#e0a458"   # warm amber accent used across the page
+# ---- Presentation styling (an editorial, cinematic look). ----
+# A deep charcoal background, a refined serif display font, and one muted
+# gold accent. The core project runs fine without any of this styling.
+GOLD = "#c8a15a"
 
 st.markdown(
     """
     <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600&display=swap');
 
     html, body, [class*="css"] { font-family: 'Inter', sans-serif; }
 
-    .stApp { background: #1b222c; }   /* dim slate, not harsh black */
+    .stApp { background: #101216; }           /* deep charcoal */
+    .block-container { padding-top: 3.2rem; max-width: 820px; }
 
-    .hero {
-        background: #242d39;
-        border: 1px solid rgba(255,255,255,0.06);
-        border-left: 4px solid #e0a458;
-        padding: 1.8rem 2rem;
-        border-radius: 14px;
-        margin-bottom: 1.6rem;
+    /* ---- header ---- */
+    .kicker {
+        text-transform: uppercase; letter-spacing: 0.24em;
+        font-size: 0.72rem; font-weight: 600; color: #c8a15a; margin-bottom: 0.7rem;
     }
-    .hero h1 { color: #f2f4f7; font-weight: 700; font-size: 2.3rem; margin: 0; letter-spacing: -0.5px; }
-    .hero p  { color: #9aa3b2; font-size: 1.02rem; margin: 0.45rem 0 0; }
+    .display {
+        font-family: 'Fraunces', serif; font-weight: 600;
+        font-size: 3rem; line-height: 1.04; color: #ece7dd; margin: 0;
+    }
+    .subtitle { color: #8a8f99; font-size: 1.05rem; margin: 0.8rem 0 0; }
+    .hairline { height: 1px; background: rgba(255,255,255,0.08); margin: 1.6rem 0 1.9rem; }
 
+    /* ---- field labels ---- */
+    .field-label {
+        text-transform: uppercase; letter-spacing: 0.14em;
+        font-size: 0.70rem; font-weight: 600; color: #8a8f99;
+        margin: 0.4rem 0 0.35rem;
+    }
+
+    /* ---- button ---- */
     .stButton > button {
-        background: #e0a458; color: #1b222c; border: none; border-radius: 10px;
-        padding: 0.55rem 1.7rem; font-weight: 600; font-size: 0.98rem;
+        background: #c8a15a; color: #141414; border: none; border-radius: 8px;
+        padding: 0.55rem 2rem; font-weight: 600; letter-spacing: 0.02em;
         transition: background .15s ease, transform .15s ease;
     }
-    .stButton > button:hover { background: #ecbe80; color: #1b222c; transform: translateY(-1px); }
+    .stButton > button:hover { background: #d8b674; color: #141414; transform: translateY(-1px); }
 
-    [data-testid="stMetric"] {
-        background: #242d39;
-        border: 1px solid rgba(255,255,255,0.06);
-        padding: 1rem 1.1rem; border-radius: 12px;
+    /* ---- section heading ---- */
+    .section {
+        font-family: 'Fraunces', serif; font-weight: 600; font-size: 1.35rem;
+        color: #ece7dd; margin: 2rem 0 0.7rem;
     }
-    [data-testid="stMetricValue"] { color: #e0a458; font-weight: 700; }
 
-    .section-title {
-        font-weight: 600; font-size: 1.15rem;
-        margin: 1.6rem 0 0.55rem; color: #e8eaed;
+    /* ---- stat blocks (editorial, not cards) ---- */
+    .stat { border-left: 2px solid rgba(200,161,90,0.55); padding-left: 0.9rem; }
+    .stat-value {
+        font-family: 'Fraunces', serif; font-weight: 600; font-size: 1.5rem;
+        color: #c8a15a; line-height: 1.15;
     }
+    .stat-label {
+        text-transform: uppercase; letter-spacing: 0.14em;
+        font-size: 0.66rem; color: #8a8f99; margin-top: 0.3rem;
+    }
+
     .footer {
-        text-align: center; color: #6b7482;
-        font-size: 0.85rem; margin-top: 2.5rem; padding-top: 1rem;
-        border-top: 1px solid rgba(255,255,255,0.06);
+        text-align: center; color: #5b616c; font-size: 0.82rem;
+        margin-top: 3rem; padding-top: 1.1rem; border-top: 1px solid rgba(255,255,255,0.07);
+        letter-spacing: 0.02em;
     }
     </style>
     """,
@@ -105,27 +121,33 @@ for path in (MOVIES_CSV, CREDITS_CSV):
 recommender = load_model()
 labels = sorted(recommender.df["label"])  # all movie labels, A to Z
 
-# 1 + 2. Title and one-line description (inside a clean header panel).
+# 1 + 2. Title and one-line description (editorial header).
 st.markdown(
     """
-    <div class="hero">
-        <h1>🎬 Movie Recommender</h1>
-        <p>Pick a movie you liked and get similar ones.</p>
-    </div>
+    <div class="kicker">Content-Based Movie Recommender</div>
+    <h1 class="display">Movie Recommender</h1>
+    <p class="subtitle">Pick a movie you liked and get similar ones.</p>
+    <div class="hairline"></div>
     """,
     unsafe_allow_html=True,
 )
 
 # 3. Searchable dropdown with nothing selected at the start.
+st.markdown('<div class="field-label">Choose a movie</div>', unsafe_allow_html=True)
 selected = st.selectbox(
     "Choose a movie",
     labels,
     index=None,
     placeholder="Type to search for a movie...",
+    label_visibility="collapsed",
 )
 
 # 4. How many recommendations to show.
-n = st.slider("Number of recommendations", min_value=5, max_value=20, value=10)
+st.markdown('<div class="field-label">Number of recommendations</div>', unsafe_allow_html=True)
+n = st.slider("Number of recommendations", min_value=5, max_value=20, value=10,
+              label_visibility="collapsed")
+
+st.write("")
 
 # 5. The Recommend button.
 if st.button("Recommend"):
@@ -134,16 +156,18 @@ if st.button("Recommend"):
     else:
         results = recommender.recommend(selected, n=n)
 
-        # Small summary cards above the results.
+        # Editorial summary line (three stats, no cards).
         top = results.iloc[0]
         c1, c2, c3 = st.columns(3)
-        c1.metric("Top match", top["title"])
-        c2.metric("Best similarity", f"{top['score']:.3f}")
-        c3.metric("Shown", len(results))
+        c1.markdown(f'<div class="stat"><div class="stat-value">{top["title"]}</div>'
+                    f'<div class="stat-label">Top match</div></div>', unsafe_allow_html=True)
+        c2.markdown(f'<div class="stat"><div class="stat-value">{top["score"]:.3f}</div>'
+                    f'<div class="stat-label">Best similarity</div></div>', unsafe_allow_html=True)
+        c3.markdown(f'<div class="stat"><div class="stat-value">{len(results)}</div>'
+                    f'<div class="stat-label">Recommendations</div></div>', unsafe_allow_html=True)
 
         # 6. Results table: Rank, Title, Year, Genres, Similarity (3 decimals).
-        st.markdown('<div class="section-title">Your recommendations</div>',
-                    unsafe_allow_html=True)
+        st.markdown('<div class="section">Recommendations</div>', unsafe_allow_html=True)
         table = results.copy()
         table.insert(0, "Rank", range(1, len(table) + 1))
         table = table.rename(columns={
@@ -168,34 +192,32 @@ if st.button("Recommend"):
         )
 
         # 7. Horizontal bar chart with the highest score at the top.
-        st.markdown('<div class="section-title">Similarity chart</div>',
-                    unsafe_allow_html=True)
+        st.markdown('<div class="section">Similarity chart</div>', unsafe_allow_html=True)
         titles = list(results["title"])[::-1]    # reverse so the best is on top
         scores = list(results["score"])[::-1]
 
-        fig, ax = plt.subplots(figsize=(7, 4.2))
+        fig, ax = plt.subplots(figsize=(7, 4.3))
         fig.patch.set_alpha(0.0)
         ax.set_facecolor("none")
 
-        # One accent colour, fading in for a clean (non-rainbow) look.
-        rgb = (224 / 255, 164 / 255, 88 / 255)   # the amber accent
-        alphas = np.linspace(0.45, 1.0, len(scores))
+        # One gold accent, fading in gently down the ranks (clean, not rainbow).
+        rgb = (200 / 255, 161 / 255, 90 / 255)
+        alphas = np.linspace(0.40, 1.0, len(scores))
         colors = [(rgb[0], rgb[1], rgb[2], a) for a in alphas]
-        bars = ax.barh(titles, scores, color=colors, edgecolor="none")
+        bars = ax.barh(titles, scores, color=colors, height=0.62, edgecolor="none")
 
         # Write the score at the end of each bar.
         for bar, score in zip(bars, scores):
             ax.text(bar.get_width() + 0.004,
                     bar.get_y() + bar.get_height() / 2,
                     f"{score:.3f}", va="center", ha="left",
-                    color="#9aa3b2", fontsize=8)
+                    color="#8a8f99", fontsize=8)
 
-        ax.set_xlabel("Similarity", color="#9aa3b2")
-        ax.set_title("Similarity scores", color="#e8eaed", fontweight="bold")
-        ax.tick_params(colors="#9aa3b2")
+        ax.set_xlabel("Similarity", color="#8a8f99", fontsize=9)
+        ax.tick_params(colors="#8a8f99", labelsize=8)
         for spine in ax.spines.values():
             spine.set_visible(False)
-        ax.margins(x=0.14)
+        ax.margins(x=0.16)
 
         st.pyplot(fig)
 
@@ -203,8 +225,8 @@ if st.button("Recommend"):
 st.markdown(
     """
     <div class="footer">
-        COMP-212L · Content-Based Movie Recommender<br>
-        Ali Sufian · Muneeb Gulistan
+        COMP-212L &nbsp;·&nbsp; Content-Based Movie Recommender &nbsp;·&nbsp;
+        Ali Sufian &amp; Muneeb Gulistan
     </div>
     """,
     unsafe_allow_html=True,
